@@ -1,0 +1,4 @@
+KATEGORIJA;NAZIV KATEGORIJE;Naziv proizvoda;Robna marka;Barkod proizvoda;Jedinica mere;Naziv trgovca - formata*;Datum cenovnika;Redovna cena;Cena po jedinici mere;Snižena cena;Datum početka sniženja;Datum kraja sniženja;Stopa PDV
+01;Food;Corn cakes;Example Foods;08600000000001;kom;Market One;01.08.2026;219,99;2199,90;;;;20
+01;Food;Rice cakes;Other Brand;08600000000002;kom;Market One;01.08.2026;199,99;1999,90;;;;20
+

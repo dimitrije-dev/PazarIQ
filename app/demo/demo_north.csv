@@ -1,0 +1,6 @@
+KATEGORIJA;NAZIV KATEGORIJE;Naziv proizvoda;Robna marka;Barkod proizvoda;Jedinica mere;Naziv trgovca – formata*;Datum cenovnika;Redovna cena;Cena po jedinici mere;Snižena cena;Datum početka sniženja;Datum kraja sniženja;Stopa PDV
+01;Hrana;Organic corn cakes 100g;Benlian Food;8600000000001;kom;Demo North Market;01.08.2026;219,99;2199,90;;;;20
+01;Hrana;Organic corn cakes 100g;Benlian Food;8600000000001;kom;Demo North Market;08.08.2026;209,99;2099,90;189,99;08.08.2026;15.08.2026;20
+01;Hrana;Rice cakes sea salt 100g;BENLIAN;8600000000002;kom;Demo North Market;01.08.2026;179,99;1799,90;;;;20
+01;Hrana;Rice cakes sea salt 100g;BENLIAN;8600000000002;kom;Demo North Market;08.08.2026;189,99;1899,90;;;;20
+

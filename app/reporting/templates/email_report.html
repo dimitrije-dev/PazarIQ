@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>{{ subject }}</title></head>
+<body style="margin:0;background:#F6F8F7;font-family:Inter,Segoe UI,Arial,sans-serif;color:#17201C">
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0"><tr><td align="center" style="padding:28px 12px">
+<table role="presentation" width="720" style="max-width:720px;width:100%;background:#fff;border:1px solid #E4EAE7;border-radius:14px;overflow:hidden" cellspacing="0" cellpadding="0">
+<tr><td style="padding:30px 34px;background:#17201C;color:#fff"><div style="font-size:12px;color:#9ED8BD;font-weight:700;letter-spacing:.08em">BRAND PRICE MONITOR</div><h1 style="margin:10px 0 3px;font-size:28px">{{ brand }}</h1><div style="color:#C8D2CD">Simple price summary • {{ analysis_date }}</div></td></tr>
+<tr><td style="padding:26px 34px">
+<table role="presentation" width="100%" cellspacing="7"><tr>{% for label, value in metrics %}<td style="background:#E9F6EF;border-radius:10px;padding:13px"><div style="font-size:11px;color:#66736D">{{ label }}</div><div style="font-size:20px;font-weight:700;margin-top:5px">{{ value }}</div></td>{% endfor %}</tr></table>
+
+<h2 style="font-size:18px;margin:28px 0 5px">Best prices right now</h2>
+<p style="margin:0 0 12px;color:#66736D;font-size:13px">The lowest current price found for each product.</p>
+<table role="presentation" width="100%" cellspacing="0" style="border-collapse:collapse;font-size:13px">
+<tr style="background:#F1F4F3"><th align="left" style="padding:10px">Product</th><th align="left" style="padding:10px">Cheapest at</th><th align="right" style="padding:10px">Price</th><th align="right" style="padding:10px">Save</th></tr>
+{% for row in best_prices %}<tr><td style="border-bottom:1px solid #E4EAE7;padding:10px">{{ row.product }}</td><td style="border-bottom:1px solid #E4EAE7;padding:10px">{{ row.retailer }}</td><td align="right" style="border-bottom:1px solid #E4EAE7;padding:10px;font-weight:700">{{ '%.2f'|format(row.price) }} RSD</td><td align="right" style="border-bottom:1px solid #E4EAE7;padding:10px;color:#317C57">{% if row.saving %}{{ '%.2f'|format(row.saving) }} RSD{% else %}—{% endif %}</td></tr>{% else %}<tr><td colspan="4" style="padding:18px;color:#66736D">No current prices found.</td></tr>{% endfor %}
+</table>
+
+{% macro compact_table(title, rows) -%}
+{% if rows %}<h2 style="font-size:18px;margin:28px 0 10px">{{ title }}</h2><table role="presentation" width="100%" cellspacing="0" style="border-collapse:collapse;font-size:13px"><tr style="background:#F1F4F3"><th align="left" style="padding:10px">Item</th><th align="right" style="padding:10px">Value</th></tr>{% for row in rows %}<tr><td style="border-bottom:1px solid #E4EAE7;padding:10px">{{ row.label }}</td><td align="right" style="border-bottom:1px solid #E4EAE7;padding:10px;font-weight:600">{{ row.value }}</td></tr>{% endfor %}</table>{% endif %}
+{%- endmacro %}
+{{ compact_table('Largest price decreases', decreases) }}
+{{ compact_table('Largest price increases', increases) }}
+{{ compact_table('Retailer comparison', retailer_rows) }}
+
+{% if embedded_charts %}<h2 style="font-size:18px;margin:28px 0 10px">Simple charts</h2>{% for chart in embedded_charts %}<img src="cid:{{ chart }}" alt="Price chart" style="display:block;width:100%;max-width:640px;margin:12px 0;border:1px solid #E4EAE7;border-radius:10px">{% endfor %}{% endif %}
+</td></tr><tr><td style="padding:18px 34px;background:#F1F4F3;color:#66736D;font-size:12px">Official public price-list data from data.gov.rs. Missing prices are never treated as zero.</td></tr>
+</table></td></tr></table></body></html>

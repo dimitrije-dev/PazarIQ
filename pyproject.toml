@@ -1,0 +1,41 @@
+[build-system]
+requires = ["setuptools>=75", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "brand-price-monitor"
+version = "1.0.0"
+description = "Cross-platform retail brand price analytics using Serbian official open data"
+readme = "README.md"
+requires-python = ">=3.12"
+license = {text = "MIT"}
+dependencies = [
+  "PySide6>=6.8,<7",
+  "polars>=1.20,<2",
+  "SQLAlchemy>=2.0,<3",
+  "httpx>=0.27,<1",
+  "beautifulsoup4>=4.12,<5",
+  "matplotlib>=3.9,<4",
+  "XlsxWriter>=3.2,<4",
+  "Jinja2>=3.1,<4",
+  "pydantic>=2.10,<3",
+  "platformdirs>=4.3,<5",
+  "keyring>=25,<26",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.3,<9", "pytest-cov>=6,<7", "pyinstaller>=6.11,<7"]
+
+[project.scripts]
+brand-price-monitor = "app.main:main"
+
+[tool.setuptools.packages.find]
+include = ["app*"]
+
+[tool.setuptools.package-data]
+app = ["reporting/templates/*.html", "demo/*.csv", "demo/*.html"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
