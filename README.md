@@ -24,8 +24,6 @@ price lists, builds a reliable local price history, and turns raw pricing data
 into clear answers: **where a product is cheapest, how much can be saved, and
 what changed recently**.
 
-The project is brand-agnostic. Benlian is included as the initial case study and
-demo configuration, without any brand-specific analytics logic.
 
 ## Why PazarIQ
 
@@ -187,12 +185,6 @@ app/
 ├── email/         Optional keyring-backed SMTP delivery
 └── ui/            PySide6 desktop interface
 ```
-
-## Contributing
-
-Contributions are welcome. Create a focused branch, include tests for behavioral
-changes, run `pytest`, and open a clear pull request. Never commit local databases,
-downloaded datasets, reports, logs, builds, account details, or credentials.
 
 ## License and brand
 
