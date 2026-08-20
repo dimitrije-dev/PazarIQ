@@ -184,3 +184,36 @@ class AppMetadata(Base):
     key: Mapped[str] = mapped_column(String(100), primary_key=True)
     value: Mapped[str] = mapped_column(Text)
 
+
+class PriceAlert(Base):
+    """A rule the user wants checked automatically after every analysis."""
+
+    __tablename__ = "price_alerts"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    brand_id: Mapped[int] = mapped_column(ForeignKey("brands.id", ondelete="CASCADE"), index=True)
+    rule: Mapped[str] = mapped_column(String(40))
+    threshold: Mapped[Decimal] = mapped_column(Numeric(14, 4))
+    product_id: Mapped[int | None] = mapped_column(ForeignKey("products.id"))
+    ean: Mapped[str | None] = mapped_column(String(32), index=True)
+    retailer: Mapped[str | None] = mapped_column(String(240))
+    active: Mapped[bool] = mapped_column(Boolean, default=True, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    last_triggered_at: Mapped[datetime | None] = mapped_column(DateTime)
+    brand: Mapped[Brand] = relationship()
+
+
+class AlertEvent(Base):
+    """One recorded trigger, kept so the same fact is never reported twice."""
+
+    __tablename__ = "alert_events"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    alert_id: Mapped[int] = mapped_column(ForeignKey("price_alerts.id", ondelete="CASCADE"), index=True)
+    run_id: Mapped[int | None] = mapped_column(ForeignKey("analysis_runs.id"))
+    product_name: Mapped[str] = mapped_column(String(600))
+    retailer: Mapped[str] = mapped_column(String(240))
+    message: Mapped[str] = mapped_column(Text)
+    value: Mapped[Decimal | None] = mapped_column(Numeric(14, 4))
+    observed_on: Mapped[date | None] = mapped_column(Date)
+    fingerprint: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, index=True)
+    alert: Mapped[PriceAlert] = relationship()

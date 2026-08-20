@@ -3,7 +3,7 @@ from __future__ import annotations
 from PySide6.QtWidgets import QLabel, QTableWidget, QVBoxLayout, QWidget
 
 from app.analytics.comparison import current_prices, retailer_comparison
-from app.ui.pages.common import fill_table, page_header
+from app.ui.pages.common import attach_table_tools, fill_table, page_header
 
 
 class RetailersPage(QWidget):
@@ -22,6 +22,7 @@ class RetailersPage(QWidget):
         self.table.setHorizontalHeaderLabels(["Retailer", "Common products", "Cheapest count", "Cheapest share", "Price index", "Avg. from cheapest"])
         self.table.setAlternatingRowColors(True)
         self.table.setSortingEnabled(True)
+        attach_table_tools(self.table, "pazariq-retailers")
         root.addWidget(self.table, 1)
 
     def refresh(self, history: list[dict]) -> None:

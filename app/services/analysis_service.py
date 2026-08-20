@@ -58,6 +58,9 @@ class AnalysisResult:
     changes: list[dict] = field(default_factory=list)
     retailers: list[dict] = field(default_factory=list)
     report_files: list[Path] = field(default_factory=list)
+    alerts: list = field(default_factory=list)
+    email_html: Path | None = None
+    email_status: str | None = None
 
 
 ProgressCallback = Callable[[int, str], None]
@@ -189,70 +192,138 @@ class AnalysisService:
             if not session.scalar(select(BrandAlias).where(BrandAlias.brand_id == brand_id, BrandAlias.normalized_value == normalized)):
                 session.add(BrandAlias(brand_id=brand_id, source_value=source_value, normalized_value=normalized))
 
+    def _prepare_rows(self, organization_name: str, rows: list[dict], include_promotions: bool) -> list[dict]:
+        """Parse and validate once, so the database pass can work in bulk."""
+        prepared: list[dict] = []
+        for row in rows:
+            price_date = parse_date(row.get("price_list_date"))
+            if price_date is None:
+                continue
+            name = str(row.get("product_name") or "").strip()
+            if not name:
+                continue
+            regular = parse_price(row.get("regular_price"))
+            discount = parse_price(row.get("discount_price")) if include_promotions else None
+            discount_start, discount_end = parse_date(row.get("discount_start")), parse_date(row.get("discount_end"))
+            effective = effective_price(regular, discount, price_date, discount_start, discount_end)
+            if effective is None:
+                continue
+            retailer_name = str(row.get("retailer_format") or organization_name).strip() or organization_name
+            prepared.append({
+                "raw": row, "name": name, "normalized_name": normalize_text(name), "unit": row.get("unit") or None,
+                "ean": normalize_ean(row.get("ean")), "retailer_name": retailer_name,
+                "retailer_key": normalize_text(retailer_name), "price_date": price_date, "regular": regular,
+                "discount": discount, "discount_start": discount_start, "discount_end": discount_end,
+                "effective": effective,
+            })
+        return prepared
+
     def _persist_rows(self, brand_id: int, organization_name: str, resource_id: int, rows: list[dict], include_promotions: bool) -> int:
-        added = 0
+        """Insert new observations with a fixed number of queries per file.
+
+        A per-row lookup costs four statements and dominates the run on national
+        price lists, so identity maps are loaded once and reused for the batch.
+        """
+        prepared = self._prepare_rows(organization_name, rows, include_promotions)
+        if not prepared:
+            return 0
         with self.db.session() as session:
             organization = session.scalar(select(RetailOrganization).where(RetailOrganization.name == organization_name))
             if not organization:
                 organization = RetailOrganization(name=organization_name)
                 session.add(organization)
                 session.flush()
-            for row in rows:
-                price_date = parse_date(row.get("price_list_date"))
-                regular = parse_price(row.get("regular_price"))
-                if price_date is None:
-                    continue
-                discount = parse_price(row.get("discount_price")) if include_promotions else None
-                discount_start, discount_end = parse_date(row.get("discount_start")), parse_date(row.get("discount_end"))
-                effective = effective_price(regular, discount, price_date, discount_start, discount_end)
-                if effective is None:
-                    continue
-                retailer_name = str(row.get("retailer_format") or organization_name).strip() or organization_name
-                retailer_n = normalize_text(retailer_name)
-                retailer = session.scalar(select(RetailFormat).where(RetailFormat.organization_id == organization.id, RetailFormat.normalized_name == retailer_n))
-                if not retailer:
-                    retailer = RetailFormat(organization_id=organization.id, name=retailer_name, normalized_name=retailer_n)
-                    session.add(retailer)
-                    session.flush()
-                name = str(row.get("product_name") or "").strip()
-                if not name:
-                    continue
-                ean = normalize_ean(row.get("ean"))
-                product = session.scalar(select(Product).where(Product.brand_id == brand_id, Product.ean == ean)) if ean else session.scalar(select(Product).where(Product.brand_id == brand_id, Product.normalized_name == normalize_text(name), Product.unit == (row.get("unit") or None)))
-                if not product:
-                    product = Product(brand_id=brand_id, ean=ean, name=name, normalized_name=normalize_text(name), unit=row.get("unit") or None, category_code=row.get("category_code") or None, category_name=row.get("category_name") or None)
+            formats = {record.normalized_name: record for record in session.scalars(select(RetailFormat).where(RetailFormat.organization_id == organization.id))}
+            for entry in prepared:
+                if entry["retailer_key"] not in formats:
+                    record = RetailFormat(organization_id=organization.id, name=entry["retailer_name"], normalized_name=entry["retailer_key"])
+                    session.add(record)
+                    formats[entry["retailer_key"]] = record
+            products = list(session.scalars(select(Product).where(Product.brand_id == brand_id)))
+            by_ean = {record.ean: record for record in products if record.ean}
+            by_name = {(record.normalized_name, record.unit): record for record in products if not record.ean}
+            for entry in prepared:
+                key = (entry["normalized_name"], entry["unit"])
+                product = by_ean.get(entry["ean"]) if entry["ean"] else by_name.get(key)
+                if product is None:
+                    product = Product(
+                        brand_id=brand_id, ean=entry["ean"], name=entry["name"], normalized_name=entry["normalized_name"],
+                        unit=entry["unit"], category_code=entry["raw"].get("category_code") or None,
+                        category_name=entry["raw"].get("category_name") or None,
+                    )
                     session.add(product)
-                    session.flush()
-                source_product = session.scalar(select(RetailerProduct).where(RetailerProduct.product_id == product.id, RetailerProduct.retailer_id == retailer.id, RetailerProduct.source_name == name))
-                if not source_product:
-                    session.add(RetailerProduct(product_id=product.id, retailer_id=retailer.id, source_name=name, source_brand=str(row.get("brand_raw") or ""), source_ean=str(row.get("ean") or "") or None))
-                fingerprint = observation_fingerprint(product.id, retailer.id, price_date, regular, discount, discount_start, discount_end, resource_id)
-                if session.scalar(select(PriceObservation.id).where(PriceObservation.source_fingerprint == fingerprint)):
+                    if entry["ean"]:
+                        by_ean[entry["ean"]] = product
+                    else:
+                        by_name[key] = product
+                entry["product"] = product
+                entry["retailer"] = formats[entry["retailer_key"]]
+            session.flush()
+            product_ids = {entry["product"].id for entry in prepared}
+            known_links = set(session.execute(
+                select(RetailerProduct.product_id, RetailerProduct.retailer_id, RetailerProduct.source_name)
+                .where(RetailerProduct.product_id.in_(product_ids))
+            ).all())
+            for entry in prepared:
+                entry["fingerprint"] = observation_fingerprint(
+                    entry["product"].id, entry["retailer"].id, entry["price_date"], entry["regular"],
+                    entry["discount"], entry["discount_start"], entry["discount_end"], resource_id,
+                )
+            known_fingerprints = self._known_fingerprints(session, [entry["fingerprint"] for entry in prepared])
+            added = 0
+            for entry in prepared:
+                product, retailer = entry["product"], entry["retailer"]
+                link = (product.id, retailer.id, entry["name"])
+                if link not in known_links:
+                    known_links.add(link)
+                    session.add(RetailerProduct(
+                        product_id=product.id, retailer_id=retailer.id, source_name=entry["name"],
+                        source_brand=str(entry["raw"].get("brand_raw") or ""), source_ean=str(entry["raw"].get("ean") or "") or None,
+                    ))
+                if entry["fingerprint"] in known_fingerprints:
                     continue
+                known_fingerprints.add(entry["fingerprint"])
                 session.add(PriceObservation(
                     product_id=product.id, retailer_id=retailer.id, resource_id=resource_id,
-                    price_list_date=price_date, regular_price=regular, unit_price=parse_price(row.get("unit_price")),
-                    discount_price=discount, discount_start=discount_start, discount_end=discount_end,
-                    effective_price=effective, vat_rate=parse_decimal(row.get("vat_rate")), source_fingerprint=fingerprint,
-                    raw_json=json.dumps(row, ensure_ascii=False, default=str),
+                    price_list_date=entry["price_date"], regular_price=entry["regular"],
+                    unit_price=parse_price(entry["raw"].get("unit_price")), discount_price=entry["discount"],
+                    discount_start=entry["discount_start"], discount_end=entry["discount_end"],
+                    effective_price=entry["effective"], vat_rate=parse_decimal(entry["raw"].get("vat_rate")),
+                    source_fingerprint=entry["fingerprint"], raw_json=json.dumps(entry["raw"], ensure_ascii=False, default=str),
                 ))
                 added += 1
         return added
 
+    @staticmethod
+    def _known_fingerprints(session, fingerprints: list[str]) -> set[str]:
+        """SQLite caps bound parameters, so the lookup is chunked rather than paged."""
+        known: set[str] = set()
+        for start in range(0, len(fingerprints), 500):
+            chunk = fingerprints[start:start + 500]
+            known.update(session.scalars(select(PriceObservation.source_fingerprint).where(PriceObservation.source_fingerprint.in_(chunk))))
+        return known
+
     def history_rows(self, brand_id: int) -> list[dict]:
+        # Selecting columns instead of entities keeps this off the identity map and
+        # avoids one extra query per row for the brand name.
         with self.db.session() as session:
             records = session.execute(
-                select(PriceObservation, Product, RetailFormat)
+                select(
+                    PriceObservation.id, Product.id, Product.ean, Product.name, Product.unit, Product.category_name,
+                    Brand.name, RetailFormat.name, PriceObservation.regular_price, PriceObservation.discount_price,
+                    PriceObservation.unit_price, PriceObservation.effective_price, PriceObservation.price_list_date,
+                )
                 .join(Product, PriceObservation.product_id == Product.id)
+                .join(Brand, Product.brand_id == Brand.id)
                 .join(RetailFormat, PriceObservation.retailer_id == RetailFormat.id)
                 .where(Product.brand_id == brand_id, PriceObservation.effective_price > 0)
             ).all()
             return [{
-                "observation_id": obs.id, "product_id": product.id, "ean": product.ean, "product_name": product.name,
-                "brand": product.brand.name, "retailer": retailer.name, "regular_price": obs.regular_price,
-                "discount_price": obs.discount_price, "effective_price": obs.effective_price,
-                "price_list_date": obs.price_list_date, "promotion": obs.discount_price is not None,
-            } for obs, product, retailer in records]
+                "observation_id": observation_id, "product_id": product_id, "ean": ean, "product_name": name,
+                "unit": unit, "category": category, "brand": brand, "retailer": retailer,
+                "regular_price": regular, "discount_price": discount, "unit_price": unit_price,
+                "effective_price": effective, "price_list_date": price_date, "promotion": discount is not None,
+            } for observation_id, product_id, ean, name, unit, category, brand, retailer, regular, discount, unit_price, effective, price_date in records]
 
     def _retailer_result(self, run_id: int, dataset_id: int, name: str, status: str, rows: int, message: str | None) -> None:
         with self.db.session() as session:

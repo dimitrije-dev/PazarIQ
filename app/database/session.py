@@ -7,11 +7,9 @@ from typing import Iterator
 from sqlalchemy import create_engine, event, select
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.database.models import AppMetadata, Base, Brand
+from app.database.migrations import SCHEMA_VERSION, apply_schema
+from app.database.models import AppMetadata, Brand
 from app.ingestion.normalizer import normalize_text
-
-
-SCHEMA_VERSION = "1"
 
 
 class Database:
@@ -29,14 +27,18 @@ class Database:
 
         self.Session = sessionmaker(self.engine, expire_on_commit=False)
 
-    def initialize(self) -> None:
-        Base.metadata.create_all(self.engine)
+    def initialize(self) -> list[str]:
+        """Bring an existing database file up to the current model definition."""
+        changes = apply_schema(self.engine)
         with self.session() as session:
             version = session.get(AppMetadata, "schema_version")
             if version is None:
-                session.add(AppMetadata(key="schema_version", value=SCHEMA_VERSION))
+                session.add(AppMetadata(key="schema_version", value=str(SCHEMA_VERSION)))
+            else:
+                version.value = str(SCHEMA_VERSION)
             if session.scalar(select(Brand).limit(1)) is None:
                 session.add(Brand(name="Benlian", normalized_name=normalize_text("Benlian"), selected=True))
+        return changes
 
     @contextmanager
     def session(self) -> Iterator[Session]:

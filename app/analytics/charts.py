@@ -8,7 +8,7 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
-from app.analytics.comparison import has_valid_price
+from app.analytics.comparison import has_valid_price, retailer_index_series
 
 
 INK = "#17201C"
@@ -107,7 +107,27 @@ def price_changes_chart(rows: list[dict], path: Path) -> Path:
     return _save(fig, path)
 
 
-def generate_charts(current: list[dict], changes: list[dict], retailers: list[dict], output_dir: Path) -> dict[str, Path]:
+def price_trend_chart(history: list[dict], path: Path) -> Path:
+    """How each retailer's price index moved over time, on common products only."""
+    series = retailer_index_series(history)
+    ordered = sorted(series.items(), key=lambda item: item[1][-1][1])[:6]
+    fig, ax = plt.subplots(figsize=(8.4, 4.2))
+    palette = [GREEN, "#3F8FCB", "#C9A227", RED, "#7A6FD0", "#4FB0A5"]
+    for (retailer, points), color in zip(ordered, palette):
+        days = [point[0] for point in points]
+        values = [point[1] for point in points]
+        ax.plot(days, values, marker="o", markersize=4, linewidth=1.9, color=color, label=str(retailer)[:28])
+    ax.axhline(100, color=MUTED, linewidth=1, linestyle="--")
+    _style(ax)
+    ax.grid(axis="y", color=BORDER, linewidth=.8)
+    ax.set_title("Price index over time", loc="left", fontsize=15, fontweight="bold", color=INK, pad=16)
+    ax.set_ylabel("Index — 100 is the cheapest offer", color=MUTED, labelpad=10)
+    ax.legend(frameon=False, ncol=min(3, len(ordered)), loc="upper center", bbox_to_anchor=(.5, -.12))
+    fig.autofmt_xdate(rotation=0, ha="center")
+    return _save(fig, path)
+
+
+def generate_charts(current: list[dict], changes: list[dict], retailers: list[dict], output_dir: Path, history: list[dict] | None = None) -> dict[str, Path]:
     charts: dict[str, Path] = {}
     if len(retailers) >= 2 and any(abs(float(row.get("price_index") or 100) - 100) >= .05 for row in retailers):
         charts["retailer_comparison"] = retailer_index_chart(retailers, output_dir / "retailer_comparison.png")
@@ -115,4 +135,6 @@ def generate_charts(current: list[dict], changes: list[dict], retailers: list[di
         charts["best_savings"] = savings_chart(current, output_dir / "best_savings.png")
     if any(abs(float(row.get("percentage_change") or 0)) >= .05 for row in changes):
         charts["price_changes"] = price_changes_chart(changes, output_dir / "price_changes.png")
+    if history and len(retailer_index_series(history)) >= 1:
+        charts["price_trend"] = price_trend_chart(history, output_dir / "price_trend.png")
     return charts

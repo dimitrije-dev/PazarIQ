@@ -4,6 +4,8 @@ import logging
 
 from PySide6.QtCore import QObject, Signal, Slot
 
+from app.email.delivery import send_report
+from app.services.alert_service import AlertService
 from app.services.analysis_service import AnalysisOptions
 
 
@@ -46,35 +48,25 @@ class AnalysisWorker(QObject):
         try:
             result = self.context.analysis_service.run(self.brand_id, self.datasets, self.options, lambda value, message: self.progress.emit(value, message), lambda: self._cancelled, self.context.settings.mode)
             create_report = self.options.generate_charts or self.options.generate_excel or self.options.generate_html or self.options.send_email
+            if result.status != "cancelled":
+                result.alerts = AlertService(self.context.db).evaluate(self.brand_id, result.current, result.changes, result.run_id)
             if result.status != "cancelled" and create_report:
                 self.progress.emit(94, "Generating charts and reports")
                 self.context.report_service.generate(result, self.options)
                 if self.options.send_email:
                     self.progress.emit(98, "Sending email report")
-                    self._send_email(result)
+                    try:
+                        send_report(result)
+                        result.email_status = "sent"
+                    except Exception as exc:  # a delivery problem must not discard a finished analysis
+                        logging.exception("Sending the email report failed")
+                        result.email_status = f"failed: {exc}"
+                        result.warnings.append(f"Email not sent: {exc}")
             self.progress.emit(100, "Completed")
             self.finished.emit(result)
         except Exception as exc:
             logging.exception("Analysis failed")
             self.failed.emit(str(exc))
-
-    def _send_email(self, result) -> None:
-        from datetime import date
-        from pathlib import Path
-        from PySide6.QtCore import QSettings
-        from app.email.smtp_sender import EmailSettings, SmtpSender
-        settings = QSettings("BrandPriceMonitor", "BrandPriceMonitor")
-        email = EmailSettings(
-            host=str(settings.value("email/host", "")), port=int(settings.value("email/port", 587)),
-            email=str(settings.value("email/email", "")), recipient=str(settings.value("email/recipient", "")),
-            use_tls=str(settings.value("email/use_tls", "true")).lower() in {"1", "true"}, preset=str(settings.value("email/preset", "Custom")),
-        )
-        html = next((path for path in result.report_files if path.suffix == ".html"), None)
-        excel = next((path for path in result.report_files if path.suffix == ".xlsx"), None)
-        if not html:
-            raise ValueError("Enable HTML report generation to send email")
-        images = {path.stem: path for path in result.report_files if path.suffix == ".png"}
-        SmtpSender().send(email, f"PazarIQ • {result.brand_name} • {date.today():%d.%m.%Y}", html, [excel] if excel else [], images)
 
 
 class BrandDiscoveryWorker(QObject):

@@ -32,6 +32,11 @@ reports/
 *.sqlite3
 *.log
 
+# Coursework deliverables and their generators (personal, not part of the product)
+*_IS460_*.pptx
+*_IS460_*.docx
+scripts/create_is460_*.py
+
 # Build and packaging artifacts
 dist/
 build/

@@ -110,3 +110,121 @@ def best_price_summary(current: list[dict[str, Any]]) -> list[dict[str, Any]]:
             "promotion": bool(cheapest.get("promotion")),
         })
     return sorted(results, key=lambda row: (row["saving"], row["product"]), reverse=True)
+
+
+def _valid_unit_price(row: dict[str, Any]) -> Decimal | None:
+    value = row.get("unit_price")
+    if value in (None, ""):
+        return None
+    try:
+        price = Decimal(str(value))
+    except Exception:
+        return None
+    return price if price > 0 else None
+
+
+def unit_price_summary(current: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Comparison per unit of measure, the only fair answer when pack sizes differ."""
+    grouped: dict[str, list[tuple[dict[str, Any], Decimal]]] = defaultdict(list)
+    for row in current:
+        unit_price = _valid_unit_price(row)
+        if unit_price is not None:
+            grouped[str(row.get("ean") or row.get("product_id") or row.get("product_name"))].append((row, unit_price))
+    results = []
+    for entries in grouped.values():
+        ordered = sorted(entries, key=lambda entry: entry[1])
+        cheapest, cheapest_price = ordered[0]
+        highest, highest_price = ordered[-1]
+        results.append({
+            "product_id": cheapest.get("product_id"), "ean": cheapest.get("ean"), "product": cheapest["product_name"],
+            "unit": cheapest.get("unit") or "", "retailer": cheapest["retailer"],
+            "unit_price": float(cheapest_price), "highest_unit_price": float(highest_price),
+            "saving": float(highest_price - cheapest_price),
+            "saving_percent": float((highest_price - cheapest_price) / highest_price * 100) if highest_price else 0.0,
+            "retailers": len(entries), "highest_retailer": highest["retailer"],
+        })
+    return sorted(results, key=lambda row: (row["saving"], row["product"]), reverse=True)
+
+
+def _best_price_by_date(history: list[dict[str, Any]]) -> dict[Any, dict[Any, Decimal]]:
+    series: dict[Any, dict[Any, Decimal]] = defaultdict(dict)
+    for row in history:
+        if not has_valid_price(row):
+            continue
+        identity = row.get("product_id") or row.get("ean") or row.get("product_name")
+        price = Decimal(str(row["effective_price"]))
+        day = row["price_list_date"]
+        known = series[identity].get(day)
+        if known is None or price < known:
+            series[identity][day] = price
+    return series
+
+
+def price_trend(history: list[dict[str, Any]], days: int = 30) -> list[dict[str, Any]]:
+    """Movement of the best market price per product inside a time window.
+
+    The window ends at the newest price-list date for that product rather than
+    today, so a source that publishes weekly still produces a usable trend.
+    """
+    from datetime import timedelta
+
+    names = {}
+    for row in history:
+        names[row.get("product_id") or row.get("ean") or row.get("product_name")] = row
+    trends = []
+    for identity, points in _best_price_by_date(history).items():
+        if len(points) < 2:
+            continue
+        newest = max(points)
+        cutoff = newest - timedelta(days=days)
+        window = {day: price for day, price in points.items() if day >= cutoff}
+        if len(window) < 2:
+            continue
+        start_day, end_day = min(window), max(window)
+        start_price, end_price = window[start_day], window[end_day]
+        if start_price <= 0:
+            continue
+        source = names.get(identity, {})
+        trends.append({
+            "product_id": source.get("product_id"), "ean": source.get("ean"),
+            "product_name": source.get("product_name", str(identity)),
+            "days": days, "start_date": start_day, "end_date": end_day,
+            "start_price": start_price, "end_price": end_price,
+            "absolute_change": end_price - start_price,
+            "percentage_change": (end_price - start_price) / start_price * 100,
+            "observations": len(window),
+        })
+    return sorted(trends, key=lambda row: abs(float(row["percentage_change"])), reverse=True)
+
+
+def retailer_index_series(history: list[dict[str, Any]]) -> dict[str, list[tuple[Any, float]]]:
+    """Price index per retailer over time, rebuilt per date from common products only.
+
+    Averaging raw prices would move with the product mix instead of with the
+    prices, so each date is scored the same way the retailer table is.
+    """
+    by_date: dict[Any, list[dict[str, Any]]] = defaultdict(list)
+    for row in history:
+        if has_valid_price(row):
+            by_date[row["price_list_date"]].append(row)
+    series: dict[str, list[tuple[Any, float]]] = defaultdict(list)
+    for day in sorted(by_date):
+        rows = by_date[day]
+        newest: dict[tuple[Any, Any], dict[str, Any]] = {}
+        for row in rows:
+            newest[(row.get("product_id") or row.get("ean") or row.get("product_name"), row["retailer"])] = row
+        by_product: dict[Any, list[dict[str, Any]]] = defaultdict(list)
+        for (identity, _retailer), row in newest.items():
+            by_product[identity].append(row)
+        collected: dict[str, list[float]] = defaultdict(list)
+        for entries in by_product.values():
+            if len({entry["retailer"] for entry in entries}) < 2:
+                continue
+            cheapest = min(Decimal(str(entry["effective_price"])) for entry in entries)
+            if cheapest <= 0:
+                continue
+            for entry in entries:
+                collected[entry["retailer"]].append(float(Decimal(str(entry["effective_price"])) / cheapest * 100))
+        for retailer, values in collected.items():
+            series[retailer].append((day, mean(values)))
+    return {retailer: points for retailer, points in series.items() if len(points) >= 2}

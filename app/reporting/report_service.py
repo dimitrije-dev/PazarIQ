@@ -25,12 +25,12 @@ class ReportService:
         report_date = report_date or date.today()
         output = self.reports_root / report_date.isoformat() / slugify(result.brand_name)
         output.mkdir(parents=True, exist_ok=True)
-        for legacy_name in ("retailer_price_index.png", "top_decreases.png", "top_increases.png", "price_history.png", "retailer_comparison.png", "best_savings.png", "price_changes.png"):
+        for legacy_name in ("retailer_price_index.png", "top_decreases.png", "top_increases.png", "price_history.png", "retailer_comparison.png", "best_savings.png", "price_changes.png", "price_trend.png", "email_report.html"):
             (output / legacy_name).unlink(missing_ok=True)
         history = self.analysis_service.history_rows(self._brand_id(result.run_id))
         if options.generate_charts:
             from app.analytics.charts import generate_charts
-            charts = generate_charts(result.current, result.changes, result.retailers, output)
+            charts = generate_charts(result.current, result.changes, result.retailers, output, history)
         else:
             charts = {}
         files: list[Path] = list(charts.values())
@@ -39,11 +39,16 @@ class ReportService:
             files.append(generate_excel_report(output / "price_report.xlsx", result.brand_name, report_date, result.current, result.changes, result.retailers, history, result.warnings, charts))
         if options.generate_html:
             from app.reporting.html_report import generate_html_report
-            files.append(generate_html_report(output / "email_report.html", result.brand_name, report_date, result.current, result.changes, result.retailers, list(charts)))
+            # Two renders of one template: the saved copy embeds its charts so it opens
+            # correctly from disk, while mail clients need cid: references instead.
+            files.append(generate_html_report(output / "report.html", result.brand_name, report_date, result.current, result.changes, result.retailers, charts, embed_images=True))
+            if options.send_email:
+                generate_html_report(output / "email_report.html", result.brand_name, report_date, result.current, result.changes, result.retailers, charts, embed_images=False)
         with self.db.session() as session:
             for path in files:
                 session.add(Report(run_id=result.run_id, report_type=path.suffix.lstrip("."), file_path=str(path), created_at=datetime.utcnow()))
         result.report_files = files
+        result.email_html = (output / "email_report.html") if options.generate_html and options.send_email else None
         return files
 
     def _brand_id(self, run_id: int) -> int:

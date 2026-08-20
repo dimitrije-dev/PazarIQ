@@ -97,7 +97,7 @@ def generate_excel_report(
         change_sheet.conditional_format(1, 5, len(change_rows), 6, {"type": "cell", "criteria": "<", "value": 0, "format": decrease})
 
     retailer_rows = [[row["retailer"], row["common_products"], row["cheapest_count"], row["cheapest_share"], row["price_index"], row["average_difference"]] for row in retailers]
-    write_table("Retailer Comparison", ["Retailer", "Compared Products", "Cheapest Count", "Cheapest Share", "Price Index", "Avg. Above Cheapest"], retailer_rows, [28, 20, 18, 18, 16, 22], {5}, set(), {3, 4})
+    write_table("Retailer Comparison", ["Retailer", "Compared Products", "Cheapest Count", "Cheapest Share", "Price Index", "Avg. Above Cheapest"], retailer_rows, [28, 20, 18, 18, 16, 22], {5}, set(), {3})
 
     notes = [[warning] for warning in warnings]
     if not notes:

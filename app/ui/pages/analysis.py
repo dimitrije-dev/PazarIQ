@@ -57,15 +57,26 @@ class AnalysisPage(QWidget):
         heading.setStyleSheet("font-size:16px;font-weight:700")
         right_layout.addWidget(heading)
         self.options = {}
-        for label, checked in (("Use promotion prices", True), ("Create simple report after analysis", False), ("Download fresh files", False)):
+        for label, checked, hint in (
+            ("Use promotion prices", True, "Count a valid promotional price as the current price."),
+            ("Create report after analysis", True, "Excel workbook, readable HTML summary, and charts."),
+            ("Email the report to me", False, "Uses the address configured in Settings → Email."),
+            ("Download fresh files", False, "Ignore the cache and re-download every selected file."),
+        ):
             checkbox = QCheckBox(label)
             checkbox.setChecked(checked)
             self.options[label] = checkbox
-        right_layout.addWidget(checkbox)
-        explanation = QLabel("Reports are off by default so results appear sooner. Cached files are always reused when unchanged.")
-        explanation.setObjectName("muted")
-        explanation.setWordWrap(True)
-        right_layout.addWidget(explanation)
+            right_layout.addWidget(checkbox)
+            note = QLabel(hint)
+            note.setObjectName("muted")
+            note.setWordWrap(True)
+            note.setContentsMargins(25, 0, 0, 6)
+            right_layout.addWidget(note)
+        self.options["Email the report to me"].toggled.connect(self._email_toggled)
+        self.email_hint = QLabel("")
+        self.email_hint.setObjectName("muted")
+        self.email_hint.setWordWrap(True)
+        right_layout.addWidget(self.email_hint)
         right_layout.addStretch()
         self.run_button = QPushButton("RUN ANALYSIS")
         self.run_button.setObjectName("primary")
@@ -158,16 +169,36 @@ class AnalysisPage(QWidget):
         total = sum(sum(resource.size_bytes or 0 for resource in dataset.resources) for dataset in selected)
         self.estimate.setText(f"{len(selected)} retailers selected   •   Up to {self._size(total) if total else 'unknown size'} on first run   •   unchanged files use cache")
 
+    @staticmethod
+    def _email_configured() -> bool:
+        from app.email.delivery import is_configured
+        return is_configured()
+
+    def _email_toggled(self, checked: bool) -> None:
+        """Emailing needs a report, so keep the two options consistent and warn early."""
+        if checked:
+            self.options["Create report after analysis"].setChecked(True)
+            self.email_hint.setText(
+                "" if self._email_configured()
+                else "⚠  No email address is configured yet — open Settings → Email, fill in the form, and press Send test email."
+            )
+        else:
+            self.email_hint.setText("")
+
     def _emit_run(self) -> None:
         selected = self._selected()
         if not selected:
             self.progress_label.setText("Select at least one retailer")
             return
-        create_report = self.options["Create simple report after analysis"].isChecked()
+        send_email = self.options["Email the report to me"].isChecked()
+        if send_email and not self._email_configured():
+            self.progress_label.setText("Configure Settings → Email before sending a report")
+            return
+        create_report = self.options["Create report after analysis"].isChecked() or send_email
         options = AnalysisOptions(
             include_promotions=self.options["Use promotion prices"].isChecked(), compare_history=True,
             force_refresh=self.options["Download fresh files"].isChecked(), generate_excel=create_report,
-            generate_charts=create_report, generate_html=create_report, send_email=False,
+            generate_charts=create_report, generate_html=create_report, send_email=send_email,
         )
         self.run_requested.emit(int(self.brand_combo.currentData()), selected, options)
 

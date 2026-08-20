@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from PySide6.QtWidgets import QComboBox, QLineEdit, QTableWidget, QVBoxLayout, QWidget
 
-from app.ui.pages.common import fill_table, page_header
+from app.ui.pages.common import attach_table_tools, fill_table, page_header
 
 
 class HistoryPage(QWidget):
@@ -22,6 +22,7 @@ class HistoryPage(QWidget):
         self.table.setHorizontalHeaderLabels(["Date", "Product", "EAN", "Retailer", "Regular", "Discount", "Effective", "Promotion"])
         self.table.setAlternatingRowColors(True)
         self.table.setSortingEnabled(True)
+        attach_table_tools(self.table, "pazariq-history")
         root.addWidget(self.table, 1)
 
     def refresh(self, history: list[dict]) -> None:
